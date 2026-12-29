@@ -51,7 +51,7 @@ const pose = t => {
 };
 
 // Wheel roll, castor angle and walking phase depend on motion history: tabulate once.
-const WHEELS = [[-.27, .68], [.27, .68], [-.25, -.24], [.25, -.24]], WR = .045, WALK = .85, STRIDE = .5;
+const WHEELS = [[-.27, .68], [.27, .68], [-.25, -.24], [.25, -.24]], WR = .045, WALK = .85, STRIDE = .46;
 const HZ = 60, table = [];
 {
   let p = pose(0), roll = [0, 0, 0, 0], ang = [0, 0, 0, 0], ph = 0, amp = 0, dx = 0, dz = 1;
@@ -96,8 +96,8 @@ const mat = (color, rough = .6, metal = 0, o = {}) => new T.MeshStandardMaterial
 const M = {
   white: mat('#f1f2ef', .35), graphite: mat('#2b3136', .5, .2), orange: mat('#e8500f', .4), alu: mat('#c3c8cb', .32, .9),
   steel: mat('#8d9599', .38, .9), rubber: mat('#1b1d1f', .85), blue: mat('#1c4f9c', .5, .1), beam: mat('#ee6a1c', .5, .1),
-  wood: mat('#c79a63', .85), wall: mat('#e9e8e2', .95), yellow: mat('#f2b90f', .6), skin: mat('#c98f6c', .7),
-  trouser: mat('#22344e', .9), hivis: mat('#ff6a13', .75), reflect: mat('#e6eaea', .3, .3), green: mat('#35c46a', .4, 0, { emissive: '#1fae55', emissiveIntensity: .9 }),
+  wood: mat('#c79a63', .85), wall: mat('#e9e8e2', .95), yellow: mat('#f2b90f', .6),
+  green: mat('#35c46a', .4, 0, { emissive: '#1fae55', emissiveIntensity: .9 }),
   machine: mat('#dfe5e6', .5), glass: mat('#24343d', .1, .4), glow: new T.MeshBasicMaterial({ color: '#ffffff', fog: false })
 };
 
@@ -305,49 +305,106 @@ const castors = [], carriage = new T.Group(), arms = [];
   }
 }
 
-/* ---------- operator ---------- */
+/* ---------- operator (skinned human from operator.js) ---------- */
 const man = new T.Group(); man.position.z = -WALK; trolley.add(man);
-const upper = new T.Group(); man.add(upper);
-const limb = (r1, r2, m) => { // tapered bone, unit length along y, with round ends
-  const g = new T.Group(); g.bone = add(g, new T.CylinderGeometry(r2, r1, 1, 18), m);
-  g.a = add(g, new T.SphereGeometry(r1, 18, 12), m); g.b = add(g, new T.SphereGeometry(r2, 18, 12), m); man.add(g); return g;
-};
-const UP = V(0, 1, 0), tmp = V();
-const span = (l, a, b) => { l.a.position.copy(a); l.b.position.copy(b); l.bone.position.lerpVectors(a, b, .5); tmp.subVectors(b, a); l.bone.scale.y = tmp.length(); l.bone.quaternion.setFromUnitVectors(UP, tmp.normalize()); };
+const Q = () => new T.Quaternion(), turnBy = (axis, a) => Q().setFromAxisAngle(axis, a);
+const EX = V(1, 0, 0), EY = V(0, 1, 0), EZ = V(0, 0, 1);
+const bones = {}, rest = {}, pos = {}, rot = {}, parentOf = {};
+{
+  const data = window.OPERATOR, list = data.bones.map(b => {
+    const o = bones[b.name] = new T.Bone(); rest[b.name] = V(...b.head); parentOf[b.name] = b.parent;
+    o.position.copy(rest[b.name]); if (b.parent) { o.position.sub(rest[b.parent]); bones[b.parent].add(o); }
+    return o;
+  });
+  man.add(bones.pelvis); man.updateMatrixWorld(true);
+  const bytes = s => Uint8Array.from(atob(s), c => c.charCodeAt(0)).buffer;
+  const image = (key, color = true) => { const t = new T.TextureLoader().load(data.tex[key]); if (color) t.colorSpace = T.SRGBColorSpace; t.anisotropy = 8; return t; };
+  const look = (map, rough, o = {}) => new T.MeshStandardMaterial({ map: image(map), roughness: rough, ...o });
+  const cut = { alphaTest: .35, side: T.DoubleSide }, soft = { transparent: true, depthWrite: false, side: T.DoubleSide };
+  const mats = {
+    skin: look('skin', .58), clothes: look('clothes', .9, { normalMap: image('folds', false), normalScale: new T.Vector2(1.3, 1.3), side: T.DoubleSide }), shoes: look('shoes', .5, { side: T.DoubleSide }),
+    eyes: look('eyes', .15), brows: look('brows', .8, soft), lashes: look('lashes', .8, soft), hair: look('hair', .75, cut), vest: look('vest', .7, cut)
+  };
+  const skeleton = new T.Skeleton(list, data.bones.map(b => new T.Matrix4().makeTranslation(...b.head.map(v => -v))));
+  for (const [name, p] of Object.entries(data.parts)) {
+    const g = new T.BufferGeometry(), i16 = new Int16Array(bytes(p.p)), f = Float32Array.from(i16, v => v / 10000);
+    g.setAttribute('position', new T.BufferAttribute(f, 3));
+    g.setAttribute('normal', new T.BufferAttribute(new Int8Array(bytes(p.n)), 3, true));
+    g.setAttribute('uv', new T.BufferAttribute(new Uint16Array(bytes(p.u)), 2, true));
+    g.setAttribute('skinIndex', new T.BufferAttribute(new Uint8Array(bytes(p.j)), 4));
+    g.setAttribute('skinWeight', new T.BufferAttribute(new Uint8Array(bytes(p.w)), 4, true));
+    g.setIndex(new T.BufferAttribute(new Uint16Array(bytes(p.i)), 1));
+    const m = new T.SkinnedMesh(g, mats[name]); m.bind(skeleton, new T.Matrix4()); m.frustumCulled = false;
+    m.castShadow = !mats[name].transparent; m.receiveShadow = true; man.add(m);
+  }
+  // ear defenders, fixed to the head bone
+  const h = new T.Group(); h.position.set(0, .002, .008); bones.head.add(h);
+  const band = add(h, new T.TorusGeometry(.1, .008, 10, 40, Math.PI), M.graphite, 0, .035, -.008); band.rotation.x = -.12; band.scale.set(.98, 1.45, 1.6);
+  for (const s of [-1, 1]) {
+    const c = rbox(h, .034, .088, .066, M.graphite, s * .096, 0, 0, .016); c.rotation.z = s * .08;
+    rbox(h, .012, .062, .044, M.yellow, s * .115, .001, 0, .006).rotation.z = s * .08; rbox(h, .02, .08, .06, M.rubber, s * .08, -.001, 0, .009);
+  }
+}
 const joint = (a, b, l1, l2, pole) => { // two-bone inverse kinematics
   const d = V().subVectors(b, a), n = Math.min(d.length(), l1 + l2 - .001); d.normalize();
   const x = (l1 * l1 - l2 * l2 + n * n) / (2 * n), p = pole.clone().addScaledVector(d, -pole.dot(d)).normalize();
   return a.clone().addScaledVector(d, x).addScaledVector(p, Math.sqrt(Math.max(0, l1 * l1 - x * x)));
 };
-{
-  const lathe = (pts, m, sz) => { const o = add(upper, new T.LatheGeometry(new T.SplineCurve(pts.map(p => new T.Vector2(...p))).getPoints(40), 36), m); o.scale.z = sz; return o; };
-  lathe([[.001, .84], [.13, .85], [.165, .92], [.155, 1.02]], M.trouser, .72);
-  lathe([[.16, .93], [.168, 1], [.165, 1.12], [.19, 1.3], [.185, 1.4], [.12, 1.47], [.055, 1.5]], M.hivis, .66);
-  for (const [y, r] of [[1.03, .172], [1.17, .176]]) { const b = add(upper, new T.CylinderGeometry(r + .003, r, .045, 36, 1, true), M.reflect, 0, y, 0); b.scale.z = .67; }
-  cyl(upper, .05, .1, M.skin, 0, 1.52, 0);
-  const head = add(upper, new T.SphereGeometry(.1, 28, 20), M.skin, 0, 1.64, .012); head.scale.set(.86, 1.16, 1);
-  for (const s of [-1, 1]) add(upper, new T.SphereGeometry(.02, 12, 8), M.skin, s * .087, 1.63, .005);
-  const cap = add(upper, new T.SphereGeometry(.115, 28, 14, 0, 7, 0, Math.PI / 2), M.white, 0, 1.675, .008); cap.scale.set(.92, .95, 1.06);
-  const brim = cyl(upper, .115, .012, M.white, 0, 1.676, .035); brim.scale.set(.86, 1, 1.15);
-}
-const legs = [-1, 1].map(s => ({ s, thigh: limb(.074, .058, M.trouser), shin: limb(.06, .047, M.trouser), foot: rbox(man, .095, .085, .27, M.rubber, 0, 0, 0, .035) }));
-const hands = [-1, 1].map(s => ({ s, up: limb(.058, .045, M.hivis), low: limb(.043, .032, M.trouser), hand: add(man, new T.SphereGeometry(.042, 16, 12), M.graphite) }));
-hands.forEach(h => h.hand.scale.set(1.15, .9, 1));
+const frameQ = (dir, pole) => { const y = dir.clone().normalize(), z = pole.clone().addScaledVector(y, -pole.dot(y)).normalize(); return Q().setFromRotationMatrix(new T.Matrix4().makeBasis(V().crossVectors(y, z), y, z)); };
+const swing = (d0, p0, d1, p1) => frameQ(d1, p1).multiply(frameQ(d0, p0).invert()); // rotation taking one direction + pole to another
+const sub = (a, b) => V().subVectors(a, b), len = (a, b) => rest[a].distanceTo(rest[b]);
+const place = n => { const p = parentOf[n]; return pos[n] = p ? sub(rest[n], rest[p]).applyQuaternion(rot[p]).add(pos[p]) : pos[n]; };
+const turn = (n, q) => { rot[n] = q; const p = parentOf[n]; bones[n].quaternion.copy(p ? rot[p].clone().invert().multiply(q) : q); };
+const bend = (a, b, c) => { const d = sub(c, a).normalize(), e = sub(b, a); return e.addScaledVector(d, -e.dot(d)).normalize(); };
 
-const walkPose = k => {
-  const bob = Math.cos(k.ph * 4 * Math.PI) * .014 * k.amp - .012;
-  upper.position.y = bob; upper.rotation.x = .05;
-  for (const l of legs) {
-    const u = (((k.ph + (l.s > 0 ? .5 : 0)) % 1) + 1) % 1, st = u < .5;       // first half of the cycle: foot on the floor
-    const w = st ? 0 : (u - .5) * 2, a = (st ? STRIDE / 2 - STRIDE * 2 * u : -STRIDE / 2 + STRIDE * ease(w)) * k.amp;
-    const lift = Math.sin(w * Math.PI) * .07 * k.amp, ankle = V(l.s * .1 + k.dx * a * .7, .1 + lift, k.dz * a - .02), hip = V(l.s * .085, .9 + bob, 0);
-    const knee = joint(hip, ankle, .43, .42, V(l.s * .08, 0, 1));
-    span(l.thigh, hip, knee); span(l.shin, knee, ankle);
-    l.foot.position.set(ankle.x, ankle.y - .055, ankle.z + .055); l.foot.rotation.x = Math.sin(w * Math.PI) * .3 * k.amp * Math.sign(k.dz || 1);
-  }
-  for (const h of hands) {
-    const sh = V(h.s * .2, 1.38 + bob, .02), hd = V(h.s * .215, 1.035, WALK - .425), el = joint(sh, hd, .3, .3, V(h.s * .4, -1, -.3));
-    span(h.up, sh, el); span(h.low, el, hd); h.hand.position.copy(hd);
+const SIDES = ['.L', '.R'].map((s, i) => {
+  const r = n => rest[n + s], palmDir = sub(r('finger3-1'), r('hand')).normalize(), curl = sub(r('finger3-3'), r('finger3-1'));
+  return { s, x: i ? -1 : 1, palmDir, palm: curl.addScaledVector(palmDir, -curl.dot(palmDir)).normalize(), elbow: bend(r('upperarm'), r('forearm'), r('hand')) };
+});
+for (const S of SIDES) for (const f of '12345') for (const k of '123') { // fingers closed round the handle
+  const n = `finger${f}-${k}`, d = k === '3' ? sub(rest[n + S.s], rest[`finger${f}-2` + S.s]) : sub(rest[`finger${f}-${+k + 1}` + S.s], rest[n + S.s]);
+  bones[n + S.s].quaternion.copy(turnBy(V().crossVectors(d, S.palm).normalize(), f === '1' ? [.35, .35, .5][k - 1] : [.55, .95, .7][k - 1]));
+}
+
+const STANCE = .6, CYCLE = 2 * STRIDE;
+const walkPose = (k, p, t) => {
+  const c = k.ph * 2 * Math.PI, breathe = Math.sin(t * 1.5) * .006, busy = 1 - k.amp;
+  pos.pelvis = V(Math.sin(c + .6) * .014 * k.amp + Math.sin(t * .45) * .008 * busy, rest.pelvis.y - .008 - k.amp * (.034 - Math.cos(2 * c) * .012), rest.pelvis.z - .01);
+  bones.pelvis.position.copy(pos.pelvis);
+  const tw = Math.cos(c) * .09 * k.amp * k.dz;
+  turn('pelvis', Q().setFromEuler(new T.Euler(.03, tw, Math.sin(c) * .025 * k.amp)));
+  for (const [n, pitch, yaw] of [['spine', .05, tw * .3], ['chest', .1 + breathe, -tw * .5]]) { place(n); turn(n, Q().setFromEuler(new T.Euler(pitch + k.amp * k.dz * .03, yaw, 0))); }
+  // look past the mast at the gripper
+  place('neck');
+  const lookAt = V(.22, p.h, WALK + REACH), e = sub(lookAt, pos.neck), yaw = Math.atan2(e.x, e.z), pitch = clamp(-Math.atan2(e.y + .12, e.z), -.35, .75) * .75;
+  turn('neck', Q().setFromEuler(new T.Euler(pitch * .45 + .05, yaw * .45, 0, 'YXZ'))); place('head'); turn('head', Q().setFromEuler(new T.Euler(pitch, yaw, 0, 'YXZ')));
+
+  for (const S of SIDES) {
+    const n = m => m + S.s, u = (((k.ph + (S.x > 0 ? .5 : 0)) % 1) + 1) % 1, reach = CYCLE * STANCE / 2;
+    const w = u < STANCE ? 0 : (u - STANCE) / (1 - STANCE), a = (u < STANCE ? reach - CYCLE * u : -reach + 2 * reach * ease(w)) * k.amp;
+    // heel lifts as the foot trails, toes lift as it lands
+    const late = clamp((u - .38) / (STANCE - .38), 0, 1), dir = k.dz;
+    const tip = (u < STANCE ? late * .5 - clamp(1 - u / .1, 0, 1) * .22 : w < .55 ? .5 * (1 - w / .55) : -.22 * (w - .55) / .45) * k.amp * dir;
+    const heel = Math.max(0, tip) * .14 + Math.max(0, -tip) * .05;
+    const splay = V(S.x * .13, 0, 1), foot = V(S.x * .105 + k.dx * a * .75, rest[n('foot')].y + heel + Math.sin(w * Math.PI) * .05 * k.amp, k.dz * a - .02 + Math.max(0, tip) * .06);
+    place(n('thigh'));
+    const knee = joint(pos[n('thigh')], foot, len(n('thigh'), n('shin')), len(n('shin'), n('foot')), V(S.x * .12, 0, 1));
+    turn(n('thigh'), swing(sub(rest[n('shin')], rest[n('thigh')]), EZ, sub(knee, pos[n('thigh')]), splay));
+    place(n('shin')); turn(n('shin'), swing(sub(rest[n('foot')], rest[n('shin')]), EZ, sub(foot, pos[n('shin')]), splay));
+    place(n('foot'));
+    const flat = sub(rest[n('toe')], rest[n('foot')]).setY(0), level = swing(flat, EY, splay, EY);
+    turn(n('foot'), turnBy(EX, tip).multiply(level)); place(n('toe')); turn(n('toe'), turnBy(EX, tip > 0 && !w ? tip * .15 : tip).multiply(level));
+
+    // arms: palms on the handlebar
+    place(n('clavicle')); turn(n('clavicle'), rot.chest.clone()); place(n('upperarm'));
+    const grip = V(S.x * .215, 1.024, WALK - .4), hd = V(-S.x * .12, -.12, 1).normalize(), up = V(0, 1, .12).normalize();
+    const wrist = grip.clone().addScaledVector(hd, -.082).addScaledVector(up, .04);
+    const elbow = joint(pos[n('upperarm')], wrist, len(n('upperarm'), n('forearm')), len(n('forearm'), n('hand')), V(S.x * .55, -1, -.35)), pole = bend(pos[n('upperarm')], elbow, wrist);
+    turn(n('upperarm'), swing(sub(rest[n('forearm')], rest[n('upperarm')]), S.elbow, sub(elbow, pos[n('upperarm')]), pole)); place(n('forearm'));
+    const f0 = sub(rest[n('hand')], rest[n('forearm')]).normalize(), f1 = sub(wrist, pos[n('forearm')]).normalize(), fore = swing(f0, S.elbow, f1, pole), hand = swing(S.palmDir, S.palm, hd, up.clone().negate());
+    turn(n('forearm'), fore); place(n('twist'));
+    const rolled = Q().setFromUnitVectors(f0.clone().applyQuaternion(hand), f1).multiply(hand); // forearm turning with the hand
+    turn(n('twist'), fore.clone().slerp(rolled, .6)); place(n('hand')); turn(n('hand'), hand);
   }
 };
 
@@ -359,7 +416,7 @@ const apply = t => {
   trolley.position.set(p.x, 0, p.z); trolley.rotation.y = p.yaw; carriage.position.y = p.h;
   arms.forEach(([a, s]) => a.position.x = s * p.grip);
   castors.forEach(([c, w], i) => { c.rotation.y = k.ang[i]; w.rotation.x = k.roll[i]; });
-  walkPose(k); trolley.updateMatrixWorld(true);
+  walkPose(k, p, t); trolley.updateMatrixWorld(true);
   const taken = grabs.reduce((n, g) => n + ease(clamp((t - g - 3) / 2.4, 0, 1)), 0); // conveyor indexes once the trolley is clear
   moving.forEach((b, i) => {
     if (i < JOBS.length && t >= drops[i]) { b.position.set(RACK_X, SHELVES[JOBS[i][1]] + half, COLS[JOBS[i][0]]); b.rotation.y = Math.PI / 2; }
@@ -419,12 +476,15 @@ const draw = dt => {
   if (document.activeElement !== $('scrub') || playing) $('scrub').value = t / DUR * 1000;
   R.render(S, cam);
 };
+let held = false; // film.shot() holds a still from a free camera
 const frame = now => {
   const dt = Math.min(.1, (now - last) / 1000 || 0); last = now;
   if (playing) t = (t + dt * $('speed').value) % DUR;
-  draw(dt); requestAnimationFrame(frame);
+  if (!held) draw(dt);
+  requestAnimationFrame(frame);
 };
-window.film = { duration: DUR, grabs, drops, seek(s, n) { playing = false; showPlay(); t = s; if (n) setView(n); draw(9); } };
+window.film = { duration: DUR, grabs, drops, seek(s, n) { if (n) held = false; playing = false; showPlay(); t = s; if (n) setView(n); draw(9); },
+  shot(s, from, at) { held = true; this.seek(s); cam.position.set(...from); cam.lookAt(...at); R.render(S, cam); } };
 $('height').hidden = false;
 t = 0; requestAnimationFrame(frame);
 }
