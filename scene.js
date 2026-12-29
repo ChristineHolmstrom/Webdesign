@@ -10,8 +10,9 @@ const ease = u => u * u * u * (u * (6 * u - 15) + 10);
 const BOX = { w: .4, h: .3, d: .3 };
 const REACH = .5;                        // mast to centre of load
 const PICK = { x: -1.6, y: .5, z: -2 };  // conveyor pick position (y = roller top)
-const COLS = [.2, .95], SHELVES = [.38, .98, 1.58], RACK_X = 2, STAND_OFF = .5;
+const COLS = [.2, .95], SHELVES = [.38, .92, 1.44], RACK_X = 2, STAND_OFF = .5;
 const JOBS = [[0, 1], [1, 1], [0, 2], [1, 2]]; // [column, shelf] per box
+const LIFT = .078 * 4; // m/s: the 175PRX lifts at up to 78 mm/s, shown four times faster
 const PITCH = .9, OPEN = .3, SHUT = .2;
 
 /* ---------- timeline ---------- */
@@ -33,13 +34,13 @@ JOBS.forEach(([c, s], i) => {
   step(3, { z: COLS[c] }, n + 'backing away');
   step(2, { yaw: Math.PI / 2, h: .5 }, n + 'turning to the rack');
   step(2.2, { x: STAND_OFF }, n + 'driving to the rack');
-  step(1.2 + (y - .5) * 1.8, { h: y + .07 }, n + `lifting to the ${shelf} shelf`);
+  step((y + .07 - .5) / LIFT, { h: y + .07 }, n + `lifting to the ${shelf} shelf`);
   step(1.9, { x: RACK_X - REACH }, n + 'moving in over the shelf');
   step(.7, { h: y }, n + 'setting it down');
   step(.7, { grip: OPEN }, n + 'releasing the box');
   drops.push(total);
   step(1.8, { x: STAND_OFF }, n + 'reversing out');
-  step(2.4, { x: PICK.x, h: .5 }, n + 'returning with the gripper lowered');
+  step(Math.max(2.4, (y - .5) / LIFT), { x: PICK.x, h: .5 }, n + 'returning and lowering the gripper');
   step(2, { yaw: Math.PI }, n + 'turning to the conveyor');
 });
 const DUR = total;
@@ -51,7 +52,7 @@ const pose = t => {
 };
 
 // Wheel roll, castor angle and walking phase depend on motion history: tabulate once.
-const WHEELS = [[-.27, .68], [.27, .68], [-.25, -.24], [.25, -.24]], WR = .045, WALK = .85, STRIDE = .46;
+const WHEELS = [[-.258, .64, .04], [.258, .64, .04], [-.25, -.25, .0625], [.25, -.25, .0625]], WALK = .76, STRIDE = .42; // x, z, radius
 const HZ = 60, table = [];
 {
   let p = pose(0), roll = [0, 0, 0, 0], ang = [0, 0, 0, 0], ph = 0, amp = 0, dx = 0, dz = 1;
@@ -61,13 +62,13 @@ const HZ = 60, table = [];
   };
   for (let i = 0; i <= DUR * HZ + 1; i++) {
     const q = pose((i + 1) / HZ);
-    WHEELS.forEach(([lx, lz], k) => {
+    WHEELS.forEach(([lx, lz, r], k) => {
       const [a, b] = localV(p, q, lx, lz), sp = Math.hypot(a, b);
       if (sp > .01) {
         let d = Math.atan2(a, b) - ang[k];
         d -= Math.PI * Math.round(d / Math.PI);
         ang[k] += d * Math.min(1, sp * .4);
-        roll[k] += (a * Math.sin(ang[k]) + b * Math.cos(ang[k])) / HZ / WR;
+        roll[k] += (a * Math.sin(ang[k]) + b * Math.cos(ang[k])) / HZ / r;
       }
     });
     const [a, b] = localV(p, q, 0, -WALK), sp = Math.hypot(a, b);
@@ -88,14 +89,14 @@ R.toneMapping = T.ACESFilmicToneMapping; R.toneMappingExposure = .92;
 R.setPixelRatio(Math.min(devicePixelRatio, 2));
 $('stage').append(R.domElement);
 R.domElement.setAttribute('role', 'img');
-R.domElement.setAttribute('aria-label', 'Operator using a lifting trolley to move boxes from a conveyor to a rack');
+R.domElement.setAttribute('aria-label', 'Operator using a Pronomic Lift&Drive 175PRX to move boxes from a conveyor to a rack');
 const S = new T.Scene(); S.background = new T.Color('#dfe3e2'); S.fog = new T.Fog('#dfe3e2', 11, 30);
 const cam = new T.PerspectiveCamera(36, 1, .1, 60);
 
 const mat = (color, rough = .6, metal = 0, o = {}) => new T.MeshStandardMaterial({ color, roughness: rough, metalness: metal, ...o });
 const M = {
-  white: mat('#f1f2ef', .35), graphite: mat('#2b3136', .5, .2), orange: mat('#e8500f', .4), alu: mat('#c3c8cb', .32, .9),
-  steel: mat('#8d9599', .38, .9), rubber: mat('#1b1d1f', .85), blue: mat('#1c4f9c', .5, .1), beam: mat('#ee6a1c', .5, .1),
+  white: mat('#f1f2ef', .35), graphite: mat('#2b3136', .5, .2), orange: mat('#e8500f', .4), alu: mat('#d9dcdd', .36, .45),
+  steel: mat('#8d9599', .38, .9), rubber: mat('#1b1d1f', .85), blue: mat('#23406b', .5, .1), band: mat('#89928f', .95), beam: mat('#ee6a1c', .5, .1),
   wood: mat('#c79a63', .85), wall: mat('#e9e8e2', .95), yellow: mat('#f2b90f', .6),
   green: mat('#35c46a', .4, 0, { emissive: '#1fae55', emissiveIntensity: .9 }),
   machine: mat('#dfe5e6', .5), glass: mat('#24343d', .1, .4), glow: new T.MeshBasicMaterial({ color: '#ffffff', fog: false })
@@ -187,8 +188,8 @@ const carton = (x, y, z, yaw = 0) => { const b = add(S, cartonGeo, cartonMat, x,
   line(9.5, .08, -1.6, -1.35); line(9.5, .08, -1.6, 2.6); line(.08, 3.87, 3.11, .625);
 
   // back and left walls; the other two sides stay open for the camera
-  box(S, 24, 1.3, .2, M.blue, 2, .65, -7.1, false); box(S, 24, 5.4, .2, M.wall, 2, 4, -7.11, false);
-  box(S, .2, 1.3, 16, M.blue, -7.6, .65, .9, false); box(S, .2, 5.4, 16, M.wall, -7.61, 4, .9, false);
+  box(S, 24, 1.3, .2, M.band, 2, .65, -7.1, false); box(S, 24, 5.4, .2, M.wall, 2, 4, -7.11, false);
+  box(S, .2, 1.3, 16, M.band, -7.6, .65, .9, false); box(S, .2, 5.4, 16, M.wall, -7.61, 4, .9, false);
   for (let i = 0; i < 6; i++) { box(S, 2.5, 1.1, .05, M.glow, -5.5 + i * 3.2, 4.3, -6.98, false); box(S, .05, 1.1, .08, M.graphite, -5.5 + i * 3.2, 4.3, -6.96, false); }
   for (let i = 0; i < 6; i++) box(S, .28, 6.5, .28, M.wall, -7.1 + i * 3.2, 3.25, -6.8);
   for (let i = 0; i < 4; i++) { // roof trusses and lamps
@@ -233,14 +234,14 @@ const carton = (x, y, z, yaw = 0) => { const b = add(S, cartonGeo, cartonMat, x,
 const rollers = [];
 {
   const x0 = -7.5, x1 = -1.25, L = x1 - x0, mid = (x0 + x1) / 2;
-  for (const s of [-1, 1]) box(S, L, .1, .035, M.blue, mid, PICK.y - .055, PICK.z + s * .25);
+  for (const s of [-1, 1]) box(S, L, .1, .035, M.steel, mid, PICK.y - .055, PICK.z + s * .25);
   const g = new T.CylinderGeometry(.024, .024, .46, 14).rotateX(Math.PI / 2);
   for (let x = x0 + .05; x < x1; x += .075) rollers.push([x, PICK.y - .024, PICK.z]);
   many(g, M.alu, rollers);
-  box(S, .03, .13, .5, M.orange, PICK.x + BOX.w / 2 + .1, PICK.y + .03, PICK.z);
+  box(S, .03, .07, .5, M.orange, PICK.x + BOX.w / 2 + .1, PICK.y - .005, PICK.z);
   for (const x of [-6.6, -4.7, -2.75]) { for (const s of [-1, 1]) { box(S, .05, .42, .05, M.graphite, x, .21, PICK.z + s * .24); box(S, .11, .015, .11, M.graphite, x, .008, PICK.z + s * .24); } box(S, .04, .04, .46, M.graphite, x, .2, PICK.z); }
   // end support stands behind the pick zone so the trolley legs pass beneath
-  box(S, .05, .42, .05, M.graphite, -1.28, .21, PICK.z - .27);
+  box(S, .05, .42, .05, M.graphite, -1.255, .21, PICK.z - .27);
   // wall opening
   box(S, .1, 1.15, 1.1, M.rubber, -7.47, .8, PICK.z, false); box(S, .14, .1, 1.3, M.yellow, -7.44, 1.4, PICK.z);
   for (const s of [-1, 1]) box(S, .14, 1.4, .1, M.yellow, -7.44, .7, PICK.z + s * .6);
@@ -255,54 +256,101 @@ const rollers = [];
   }
   for (const y of SHELVES) {
     box(S, .56, .02, L - .05, M.alu, RACK_X, y - .01, mid);
-    for (const x of [RACK_X - .28, RACK_X + .28]) box(S, .035, .07, L - .05, M.beam, x, y - .036, mid);
+    for (const x of [RACK_X - .28, RACK_X + .28]) box(S, .035, .07, L - .05, M.beam, x, y - .045, mid);
   }
   for (const z of COLS) carton(RACK_X, SHELVES[0] + half, z, Math.PI / 2);
 }
 
-/* ---------- trolley (faces local +z, mast at origin) ---------- */
+/* ---------- Pronomic Lift&Drive 175PRX (faces local +z, column centre at origin) ----------
+   Data sheet TD_175PRX_EN_231101: height 2000, length 990, width 578 outside / 454 inside the legs,
+   gripper height 311 to 1676. Remaining proportions are scaled from the product renders. */
 const trolley = new T.Group(); S.add(trolley);
-const castors = [], carriage = new T.Group(), arms = [];
+const castors = [], carriage = new T.Group(), arms = []; let coil;
 {
-  const g = trolley;
-  for (const s of [-1, 1]) { rbox(g, .07, .05, .92, M.graphite, s * .27, .135, .27, .015); rbox(g, .074, .054, .07, M.orange, s * .27, .135, .7, .015); }
-  rbox(g, .61, .06, .12, M.graphite, 0, .135, -.02, .015);
-  rbox(g, .54, .07, .3, M.graphite, 0, .14, -.17, .025);
-  WHEELS.forEach(([x, z], k) => {
-    const c = new T.Group(); c.position.set(x, WR, z); g.add(c);
-    const w = new T.Group(); c.add(w);
-    cyl(w, WR, .032, M.rubber, 0, 0, 0, 'x'); cyl(w, .027, .036, M.alu, 0, 0, 0, 'x');
-    for (let i = 0; i < 3; i++) { const a = i * 2.094; cyl(w, .005, .038, M.graphite, 0, Math.cos(a) * .016, Math.sin(a) * .016, 'x'); }
-    for (const s of [-1, 1]) box(c, .005, .06, .035, M.steel, s * .023, .022, 0);
-    box(c, .05, .006, .05, M.steel, 0, .054, 0); cyl(c, .014, .03, M.steel, 0, .068, 0);
-    if (k > 1) { const b = rbox(c, .035, .012, .05, M.orange, 0, .05, -.05, .004); b.rotation.x = .4; }
+  const g = trolley, pro = mat('#2583c6', .38), inox = mat('#c3c6c6', .34, .6), black = mat('#17191b', .55), red = mat('#c8242b', .45), white = mat('#f4f5f3', .5);
+  const extrude = (pts, depth, bevel = .003) => new T.ExtrudeGeometry(new T.Shape(pts.map(p => new T.Vector2(...p))), { depth: depth - 2 * bevel, bevelThickness: bevel, bevelSize: bevel, bevelSegments: 2 }).translate(0, 0, bevel - depth / 2);
+  const sideways = geo => geo.rotateY(-Math.PI / 2); // profile drawn in (z, y), thickness across x
+  const tube = (pts, r, m, p = g) => add(p, new T.TubeGeometry(new T.CatmullRomCurve3(pts.map(a => V(...a)), false, 'centripetal'), 90, r, 14), m);
+  const decal = (w, h, cw, ch, draw, p, x, y, z) => { const o = add(p, new T.PlaneGeometry(w, h), mat('#fff', .5, 0, { map: canvasTex(cw, ch, draw), transparent: true, polygonOffset: true, polygonOffsetFactor: -2 }), x, y, z); o.castShadow = false; return o; };
+  const bolt = (x, y, z, axis = 'x') => cyl(g, .007, .005, M.alu, x, y, z, axis);
+
+  // side frames: leg and raked upright in one piece
+  const frame = sideways(extrude([[.02, .058], [.55, .058], [.6, .1], [.6, .135], [.115, .135], [-.03, .53], [-.15, .53]], .062, .004));
+  for (const s of [-1, 1]) {
+    const x = s * .258;
+    add(g, frame, pro, x, 0, 0);
+    rbox(g, .062, .012, .09, pro, x, .13, .628, .005); cyl(g, .012, .003, M.steel, x, .137, .64);
+    const hz = decal(.03, .27, 48, 432, (c, w, h) => { c.fillStyle = '#20242a'; c.fillRect(0, 0, w, h); c.fillStyle = '#ffd21c'; for (let i = 0; i < 9; i++) if (i !== 4) { c.beginPath(); c.moveTo(4, i * 48 + 26); c.lineTo(w - 4, i * 48 + 8); c.lineTo(w - 4, i * 48 + 26); c.lineTo(4, i * 48 + 44); c.fill(); } c.fillStyle = '#e8ebec'; c.fillRect(0, 194, w, 44); }, g, x, .1395, .36);
+    hz.rotation.x = -Math.PI / 2;
+    const leaf = decal(.06, .06, 128, 128, (c) => { c.translate(64, 64); c.rotate(-.75); c.fillStyle = '#fff'; c.beginPath(); c.ellipse(0, 0, 54, 34, 0, 0, 7); c.fill(); c.globalCompositeOperation = 'destination-out'; c.lineWidth = 7; c.beginPath(); c.moveTo(-60, 8); c.quadraticCurveTo(0, 14, 40, -14); c.stroke(); }, g, s * .2905, .175, .03);
+    leaf.rotation.y = s * Math.PI / 2;
+    for (const [z, y] of [[-.075, .5], [-.075, .47], [-.115, .5], [-.115, .47], [.065, .24], [.065, .215], [-.02, .24], [-.02, .215]]) bolt(s * .2905, y, z);
+    // rear arm, castor post
+    rbox(g, .042, .066, .24, pro, s * .25, .2, -.13, .006); cyl(g, .021, .13, pro, s * .25, .215, -.25); cyl(g, .0225, .012, black, s * .25, .285, -.25);
+    tube([[s * .25, .262, -.235], [s * .19, .25, -.205], [s * .125, .29, -.185]], .006, M.alu);
+  }
+  cyl(g, .012, .24, red, 0, .29, -.185, 'x'); // foot brake
+  // cross members and motor housing
+  rbox(g, .455, .05, .095, M.alu, 0, .497, -.09, .006); rbox(g, .455, .038, .125, M.alu, 0, .232, .02, .006);
+  rbox(g, .27, .13, .2, inox, 0, .135, .0, .006);
+  for (const s of [-1, 1]) decal(.055, .055, 128, 128, (c) => { c.fillStyle = '#fff'; c.fillRect(0, 0, 128, 128); c.fillStyle = '#222'; c.fillRect(50, 34, 26, 58); c.strokeStyle = '#d21f26'; c.lineWidth = 13; c.beginPath(); c.arc(64, 64, 48, 0, 7); c.moveTo(30, 30); c.lineTo(98, 98); c.stroke(); }, g, s * .145, .2525, .02).rotation.x = -Math.PI / 2;
+  // aluminium column: grooved extrusion, 2000 mm to the top
+  const a = .0625, b = .055, q = .013, d = .012, col = [];
+  for (const [x, z] of [[-a, -b], [-q, -b], [-q, -b + d], [q, -b + d], [q, -b], [a, -b], [a, -.03], [a - .006, -.024], [a - .006, .024], [a, .03], [a, b], [.044, b], [.044, b - d], [.026, b - d], [.026, b], [-.026, b], [-.026, b - d], [-.044, b - d], [-.044, b], [-a, b], [-a, .03], [-a + .006, .024], [-a + .006, -.024], [-a, -.03]]) col.push([x, -z]);
+  const cg = extrude(col, 1.79, .0015).rotateX(-Math.PI / 2); add(g, cg, M.alu, 0, 1.103, 0);
+  rbox(g, .127, .006, .112, M.steel, 0, 1.997, 0, .002); for (const x of [-.045, .045]) for (const z of [-.037, .037]) cyl(g, .005, .004, M.graphite, x, 2.001, z);
+  for (const x of [-.035, .035]) box(g, .016, 1.72, .002, black, x, 1.12, b - d + .001);
+  for (const s of [-1, 1]) {
+    const t = decal(.036, .34, 100, 944, (c, w, h) => { c.translate(w / 2, h / 2); c.rotate(Math.PI / 2); c.fillStyle = '#3fae49'; c.font = '600 82px Ubuntu, Barlow, Arial, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('Lift&Drive 175PRX', 0, 4, 920); }, g, s * (a - .0045), 1.77, 0);
+    t.rotation.y = s * Math.PI / 2;
+  }
+  // handlebar and hand control
+  rbox(g, .062, .12, .02, pro, 0, 1.3, -.066, .004); rbox(g, .05, .045, .05, pro, 0, 1.3, -.09, .006); cyl(g, .017, .03, black, .045, 1.335, -.09, 'x');
+  for (const s of [-1, 1]) {
+    tube([[0, 1.3, -.1], [s * .06, 1.302, -.105], [s * .13, 1.312, -.12], [s * .195, 1.312, -.14], [s * .23, 1.28, -.165], [s * .25, 1.19, -.228], [s * .252, 1.135, -.266], [s * .232, 1.112, -.275], [s * .19, 1.11, -.275], [s * .08, 1.11, -.275]], .0125, pro);
+    cyl(g, .0132, .014, black, s * .077, 1.11, -.275, 'x');
+  }
+  const rc = new T.Group(); rc.position.set(-.035, 1.245, -.118); rc.rotation.x = .2; g.add(rc); rbox(rc, .042, .15, .026, M.graphite, 0, 0, 0, .008);
+  for (const y of [.035, .008]) rbox(rc, .02, .017, .008, M.steel, 0, y, -.014, .003);
+  tube([[-.035, 1.17, -.105], [-.03, 1.1, -.13], [.01, 1.03, -.09], [.045, .96, -.075], [.05, .9, -.09]], .004, black);
+  // PowerDrive control unit with lithium battery
+  const cheek = sideways(extrude([[-.056, .585], [-.15, .585], [-.166, .605], [-.166, .8], [-.15, .895], [-.075, .91], [-.056, .89]], .02, .004));
+  for (const s of [-1, 1]) { add(g, cheek, black, s * .108, 0, 0); rbox(g, .008, .07, .05, M.graphite, s * .119, .74, -.115, .003); rbox(g, .008, .06, .05, M.graphite, s * .119, .65, -.115, .003); }
+  rbox(g, .2, .22, .1, M.alu, 0, .7, -.11, .008); rbox(g, .2, .018, .075, M.alu, 0, .9, -.105, .004); rbox(g, .2, .1, .08, black, 0, .852, -.1, .01);
+  const face = new T.Group(); face.position.set(0, .85, -.1545); face.rotation.set(.16, Math.PI, 0, 'YXZ'); g.add(face);
+  rbox(face, .198, .085, .012, black, 0, 0, -.004, .004);
+  decal(.19, .07, 760, 280, (c, w, h) => { c.fillStyle = '#17191b'; c.fillRect(0, 0, w, h); c.fillStyle = '#dff3e4'; c.fillRect(270, 60, 220, 150); c.fillStyle = '#16301c'; c.font = '600 60px Barlow, Arial'; c.fillText('24 V', 300, 155); c.fillStyle = '#fff'; c.font = '600 34px Barlow, Arial'; c.fillText('PRONOMIC', 40, 140); for (const [x, y] of [[620, 90], [620, 190], [570, 140], [670, 140]]) { c.beginPath(); c.arc(x, y, 15, 0, 7); c.fill(); } }, face, 0, 0, .0035);
+  decal(.07, .05, 280, 200, (c) => { c.fillStyle = '#2583c6'; c.font = '700 130px Barlow, Arial'; c.fillText('Li', 30, 140); }, g, .05, .635, -.1612).rotation.y = Math.PI;
+  rbox(g, .1, .1, .03, inox, 0, .56, -.07, .004);
+
+  WHEELS.forEach(([x, z, r], k) => {
+    const c = new T.Group(); c.position.set(x, 0, z); g.add(c);
+    const w = new T.Group(), rear = k > 1, tr = rear ? -.022 : -.014, top = rear ? .15 : .122, hw = rear ? .016 : .013; w.position.set(0, r, tr); c.add(w);
+    cyl(w, r, hw * 1.7, M.rubber, 0, 0, 0, 'x'); cyl(w, r * .68, hw * 1.85, M.graphite, 0, 0, 0, 'x'); cyl(w, r * .22, hw * 2.4, M.alu, 0, 0, 0, 'x');
+    for (let i = 0; i < 5; i++) { const t = i * 1.2566; cyl(w, r * .1, hw * 1.95, M.steel, 0, Math.cos(t) * r * .46, Math.sin(t) * r * .46, 'x'); }
+    const f = sideways(extrude([[tr - .011, r - .01], [tr + .011, r - .01], [.024, top - .012], [-.026, top - .012]], .004, .001));
+    for (const s of [-1, 1]) add(c, f, M.alu, s * (hw + .005), 0, 0);
+    rbox(c, hw * 2 + .016, .006, .052, M.alu, 0, top - .012, 0, .002); cyl(c, .021, .012, M.steel, 0, top - .004, 0);
     castors.push([c, w]);
   });
-  // extruded mast with two slots
-  rbox(g, .15, 1.88, .085, M.alu, 0, 1.08, 0, .012);
-  for (const s of [-1, 1]) box(g, .018, 1.8, .004, M.graphite, s * .04, 1.09, .0425);
-  box(g, .03, 1.8, .003, M.rubber, 0, 1.09, .043);
-  rbox(g, .17, .06, .11, M.graphite, 0, 2.04, 0, .02);
-  // drive and battery housing
-  rbox(g, .34, .5, .2, M.white, 0, .44, -.16, .04); rbox(g, .345, .07, .205, M.orange, 0, .62, -.16, .03);
-  rbox(g, .2, .2, .03, M.graphite, 0, .4, -.255, .015); box(g, .05, .012, .004, M.green, 0, .46, -.272);
-  // handle and control panel
-  for (const s of [-1, 1]) { const b = cyl(g, .014, .4, M.graphite, s * .13, 1, -.2, 'z'); b.rotation.x = Math.PI / 2 - .12; b.position.y = 1.0; }
-  cyl(g, .016, .56, M.graphite, 0, 1.024, -.4, 'x');
-  for (const s of [-1, 1]) cyl(g, .021, .13, M.rubber, s * .215, 1.024, -.4, 'x');
-  const pn = new T.Group(); pn.position.set(0, 1.1, -.12); pn.rotation.x = -.6; g.add(pn);
-  rbox(pn, .2, .15, .05, M.graphite, 0, 0, 0, .02); box(pn, .09, .045, .004, M.green, 0, .035, -.026);
-  for (const [x, m] of [[-.05, M.white], [0, M.white], [.05, M.orange]]) cyl(pn, .014, .01, m, x, -.03, -.028, 'z');
-  // lifting carriage with squeeze gripper; its origin is the gripping height
+
+  // carriage with Squeeze&Turn 110 kg, double arms; its origin is the gripping height
   g.add(carriage);
-  rbox(carriage, .19, .2, .035, M.graphite, 0, 0, .065, .01); rbox(carriage, .08, .08, .12, M.white, 0, 0, .13, .01);
-  rbox(carriage, .74, .07, .06, M.white, 0, 0, .2, .015); box(carriage, .7, .018, .006, M.steel, 0, 0, .232); rbox(carriage, .13, .1, .08, M.orange, 0, 0, .2, .02);
+  rbox(carriage, .05, .32, .028, M.graphite, 0, .02, .07, .004); for (const y of [-.11, -.02, .07, .15]) cyl(carriage, .006, .004, M.alu, 0, y, .085, 'z');
+  rbox(carriage, .15, .17, .05, inox, 0, .01, .108, .006); rbox(carriage, .12, .06, .05, black, 0, .125, .11, .008); cyl(carriage, .06, .05, black, 0, 0, .15, 'z'); cyl(carriage, .045, .02, M.steel, 0, 0, .178, 'z');
+  rbox(carriage, .7, .1, .062, M.alu, 0, 0, .213, .005); // squeeze column
+  for (const y of [-.03, -.01, .01, .03]) box(carriage, .7, .006, .002, M.graphite, 0, y, .2445);
   for (const s of [-1, 1]) {
-    const a = new T.Group(); carriage.add(a);
-    rbox(a, .022, .09, .1, M.graphite, s * .028, 0, .215, .008); rbox(a, .02, .05, .4, M.graphite, s * .03, 0, .42, .008);
-    rbox(a, .014, .17, .26, M.orange, s * .017, 0, .5, .006); rbox(a, .01, .16, .25, M.rubber, s * .005, 0, .5, .004);
-    arms.push([a, s]);
+    rbox(carriage, .03, .116, .078, inox, s * .362, 0, .213, .004);
+    const m = new T.Group(); carriage.add(m);
+    rbox(m, .075, .11, .014, inox, s * .05, 0, .252, .003); for (const y of [-.038, .038]) cyl(m, .006, .006, M.graphite, s * .05, y, .26, 'z');
+    rbox(m, .022, .04, .36, inox, s * .043, 0, .435, .003); rbox(m, .018, .09, .05, inox, s * .026, 0, .5, .003);
+    rbox(m, .008, .16, .23, inox, s * .014, 0, .5, .002); rbox(m, .01, .155, .225, M.rubber, s * .005, 0, .5, .003);
+    arms.push([m, s]);
   }
+  // coiled cable from the column to the turn unit, stretched as the carriage moves
+  class Helix extends T.Curve { getPoint(t, o = V()) { const e = Math.min(1, t * 12, (1 - t) * 12); return o.set(Math.cos(t * 176) * .014 * e, t, Math.sin(t * 176) * .014 * e); } }
+  coil = add(g, new T.TubeGeometry(new Helix(), 560, .0042, 6), black, .088, 0, .03);
 }
 
 /* ---------- operator (skinned human from operator.js) ---------- */
@@ -397,8 +445,8 @@ const walkPose = (k, p, t) => {
 
     // arms: palms on the handlebar
     place(n('clavicle')); turn(n('clavicle'), rot.chest.clone()); place(n('upperarm'));
-    const grip = V(S.x * .215, 1.024, WALK - .4), hd = V(-S.x * .12, -.12, 1).normalize(), up = V(0, 1, .12).normalize();
-    const wrist = grip.clone().addScaledVector(hd, -.082).addScaledVector(up, .04);
+    const grip = V(S.x * .165, 1.11, WALK - .275), hd = V(-S.x * .12, -.12, 1).normalize(), up = V(0, 1, .12).normalize();
+    const wrist = grip.clone().addScaledVector(hd, -.082).addScaledVector(up, .032);
     const elbow = joint(pos[n('upperarm')], wrist, len(n('upperarm'), n('forearm')), len(n('forearm'), n('hand')), V(S.x * .55, -1, -.35)), pole = bend(pos[n('upperarm')], elbow, wrist);
     turn(n('upperarm'), swing(sub(rest[n('forearm')], rest[n('upperarm')]), S.elbow, sub(elbow, pos[n('upperarm')]), pole)); place(n('forearm'));
     const f0 = sub(rest[n('hand')], rest[n('forearm')]).normalize(), f1 = sub(wrist, pos[n('forearm')]).normalize(), fore = swing(f0, S.elbow, f1, pole), hand = swing(S.palmDir, S.palm, hd, up.clone().negate());
@@ -414,6 +462,7 @@ const v = V();
 const apply = t => {
   const p = pose(t), k = table[clamp(Math.round(t * HZ), 0, table.length - 1)];
   trolley.position.set(p.x, 0, p.z); trolley.rotation.y = p.yaw; carriage.position.y = p.h;
+  coil.position.y = Math.min(1.02, p.h + .1); coil.scale.y = Math.max(.09, Math.abs(p.h + .1 - 1.02));
   arms.forEach(([a, s]) => a.position.x = s * p.grip);
   castors.forEach(([c, w], i) => { c.rotation.y = k.ang[i]; w.rotation.x = k.roll[i]; });
   walkPose(k, p, t); trolley.updateMatrixWorld(true);
