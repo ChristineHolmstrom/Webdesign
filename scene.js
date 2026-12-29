@@ -52,7 +52,7 @@ const pose = t => {
 };
 
 // Wheel roll, castor angle and walking phase depend on motion history: tabulate once.
-const WHEELS = [[-.258, .64, .04], [.258, .64, .04], [-.25, -.25, .0625], [.25, -.25, .0625]], WALK = .76, STRIDE = .42; // x, z, radius
+const WHEELS = [[-.258, .582, .05], [.258, .582, .05], [-.258, -.251, .075], [.258, -.251, .075]], WALK = .76, STRIDE = .42; // x, z, radius
 const HZ = 60, table = [];
 {
   let p = pose(0), roll = [0, 0, 0, 0], ang = [0, 0, 0, 0], ph = 0, amp = 0, dx = 0, dz = 1;
@@ -262,8 +262,9 @@ const rollers = [];
 }
 
 /* ---------- Pronomic Lift&Drive 175PRX (faces local +z, column centre at origin) ----------
-   Data sheet TD_175PRX_EN_231101: height 2000, length 990, width 578 outside / 454 inside the legs,
-   gripper height 311 to 1676. Remaining proportions are scaled from the product renders. */
+   Standard version per TD_Lift&Drive_175PRX_EN_231101: height 2000, length 990, width 578 over the castors,
+   454 between them, leg height 142, leg tip to tool plate 529. Frame shape measured from the sheet's drawing,
+   which shows the low-castor version, raised by the 52 mm the table gives between the two. */
 const trolley = new T.Group(); S.add(trolley);
 const castors = [], carriage = new T.Group(), arms = []; let coil;
 {
@@ -275,31 +276,31 @@ const castors = [], carriage = new T.Group(), arms = []; let coil;
   const bolt = (x, y, z, axis = 'x') => cyl(g, .007, .005, M.alu, x, y, z, axis);
 
   // side frames: leg and raked upright in one piece
-  const frame = sideways(extrude([[.02, .058], [.55, .058], [.6, .1], [.6, .135], [.115, .135], [-.03, .53], [-.15, .53]], .062, .004));
+  const frame = sideways(extrude([[.026, .068], [.464, .068], [.532, .138], [.127, .138], [-.044, .571], [-.155, .571], [-.155, .527], [-.058, .276], [-.245, .276], [-.245, .206], [-.029, .206]], .04, .004));
   for (const s of [-1, 1]) {
     const x = s * .258;
     add(g, frame, pro, x, 0, 0);
-    rbox(g, .062, .012, .09, pro, x, .13, .628, .005); cyl(g, .012, .003, M.steel, x, .137, .64);
-    const hz = decal(.03, .27, 48, 432, (c, w, h) => { c.fillStyle = '#20242a'; c.fillRect(0, 0, w, h); c.fillStyle = '#ffd21c'; for (let i = 0; i < 9; i++) if (i !== 4) { c.beginPath(); c.moveTo(4, i * 48 + 26); c.lineTo(w - 4, i * 48 + 8); c.lineTo(w - 4, i * 48 + 26); c.lineTo(4, i * 48 + 44); c.fill(); } c.fillStyle = '#e8ebec'; c.fillRect(0, 194, w, 44); }, g, x, .1395, .36);
+    rbox(g, .056, .01, .095, pro, x, .137, .5655, .004); cyl(g, .01, .003, M.steel, x, .143, .582);
+    const hz = decal(.026, .27, 48, 432, (c, w, h) => { c.fillStyle = '#20242a'; c.fillRect(0, 0, w, h); c.fillStyle = '#ffd21c'; for (let i = 0; i < 9; i++) if (i !== 4) { c.beginPath(); c.moveTo(4, i * 48 + 26); c.lineTo(w - 4, i * 48 + 8); c.lineTo(w - 4, i * 48 + 26); c.lineTo(4, i * 48 + 44); c.fill(); } c.fillStyle = '#e8ebec'; c.fillRect(0, 194, w, 44); }, g, x, .1425, .33);
     hz.rotation.x = -Math.PI / 2;
-    const leaf = decal(.06, .06, 128, 128, (c) => { c.translate(64, 64); c.rotate(-.75); c.fillStyle = '#fff'; c.beginPath(); c.ellipse(0, 0, 54, 34, 0, 0, 7); c.fill(); c.globalCompositeOperation = 'destination-out'; c.lineWidth = 7; c.beginPath(); c.moveTo(-60, 8); c.quadraticCurveTo(0, 14, 40, -14); c.stroke(); }, g, s * .2905, .175, .03);
+    const leaf = decal(.06, .06, 128, 128, (c) => { c.translate(64, 64); c.rotate(-.75); c.fillStyle = '#fff'; c.beginPath(); c.ellipse(0, 0, 54, 34, 0, 0, 7); c.fill(); c.globalCompositeOperation = 'destination-out'; c.lineWidth = 7; c.beginPath(); c.moveTo(-60, 8); c.quadraticCurveTo(0, 14, 40, -14); c.stroke(); }, g, s * .2785, .165, .05);
     leaf.rotation.y = s * Math.PI / 2;
-    for (const [z, y] of [[-.075, .5], [-.075, .47], [-.115, .5], [-.115, .47], [.065, .24], [.065, .215], [-.02, .24], [-.02, .215]]) bolt(s * .2905, y, z);
+    for (const [z, y] of [[-.055, .552], [-.055, .526], [-.142, .552], [-.142, .526], [.066, .252], [.063, .225], [-.023, .252], [-.023, .225]]) bolt(s * .2785, y, z);
     // rear arm, castor post
-    rbox(g, .042, .066, .24, pro, s * .25, .2, -.13, .006); cyl(g, .021, .13, pro, s * .25, .215, -.25); cyl(g, .0225, .012, black, s * .25, .285, -.25);
-    tube([[s * .25, .262, -.235], [s * .19, .25, -.205], [s * .125, .29, -.185]], .006, M.alu);
+    cyl(g, .019, .118, pro, x, .259, -.251); cyl(g, .0205, .01, black, x, .32, -.251);
+    tube([[x, .285, -.235], [s * .225, .29, -.225], [s * .13, .355, -.18], [s * .115, .362, -.171]], .006, M.alu);
   }
-  cyl(g, .012, .24, red, 0, .29, -.185, 'x'); // foot brake
+  cyl(g, .012, .24, red, 0, .362, -.171, 'x'); // foot brake
   // cross members and motor housing
-  rbox(g, .455, .05, .095, M.alu, 0, .497, -.09, .006); rbox(g, .455, .038, .125, M.alu, 0, .232, .02, .006);
-  rbox(g, .27, .13, .2, inox, 0, .135, .0, .006);
-  for (const s of [-1, 1]) decal(.055, .055, 128, 128, (c) => { c.fillStyle = '#fff'; c.fillRect(0, 0, 128, 128); c.fillStyle = '#222'; c.fillRect(50, 34, 26, 58); c.strokeStyle = '#d21f26'; c.lineWidth = 13; c.beginPath(); c.arc(64, 64, 48, 0, 7); c.moveTo(30, 30); c.lineTo(98, 98); c.stroke(); }, g, s * .145, .2525, .02).rotation.x = -Math.PI / 2;
+  rbox(g, .476, .049, .095, M.alu, 0, .543, -.097, .006); rbox(g, .476, .048, .125, M.alu, 0, .234, .023, .006);
+  rbox(g, .34, .107, .14, inox, -.065, .1635, .003, .006);
+  for (const s of [-1, 1]) decal(.055, .055, 128, 128, (c) => { c.fillStyle = '#fff'; c.fillRect(0, 0, 128, 128); c.fillStyle = '#222'; c.fillRect(50, 34, 26, 58); c.strokeStyle = '#d21f26'; c.lineWidth = 13; c.beginPath(); c.arc(64, 64, 48, 0, 7); c.moveTo(30, 30); c.lineTo(98, 98); c.stroke(); }, g, s * .145, .2595, .023).rotation.x = -Math.PI / 2;
   // aluminium column: grooved extrusion, 2000 mm to the top
-  const a = .0625, b = .055, q = .013, d = .012, col = [];
-  for (const [x, z] of [[-a, -b], [-q, -b], [-q, -b + d], [q, -b + d], [q, -b], [a, -b], [a, -.03], [a - .006, -.024], [a - .006, .024], [a, .03], [a, b], [.044, b], [.044, b - d], [.026, b - d], [.026, b], [-.026, b], [-.026, b - d], [-.044, b - d], [-.044, b], [-a, b], [-a, .03], [-a + .006, .024], [-a + .006, -.024], [-a, -.03]]) col.push([x, -z]);
+  const a = .048, b = .0575, q = .013, d = .012, col = [];
+  for (const [x, z] of [[-a, -b], [-q, -b], [-q, -b + d], [q, -b + d], [q, -b], [a, -b], [a, -.03], [a - .006, -.024], [a - .006, .024], [a, .03], [a, b], [.038, b], [.038, b - d], [.022, b - d], [.022, b], [-.022, b], [-.022, b - d], [-.038, b - d], [-.038, b], [-a, b], [-a, .03], [-a + .006, .024], [-a + .006, -.024], [-a, -.03]]) col.push([x, -z]);
   const cg = extrude(col, 1.79, .0015).rotateX(-Math.PI / 2); add(g, cg, M.alu, 0, 1.103, 0);
-  rbox(g, .127, .006, .112, M.steel, 0, 1.997, 0, .002); for (const x of [-.045, .045]) for (const z of [-.037, .037]) cyl(g, .005, .004, M.graphite, x, 2.001, z);
-  for (const x of [-.035, .035]) box(g, .016, 1.72, .002, black, x, 1.12, b - d + .001);
+  rbox(g, .098, .006, .117, M.steel, 0, 1.997, 0, .002); for (const x of [-.034, .034]) for (const z of [-.037, .037]) cyl(g, .005, .004, M.graphite, x, 2.001, z);
+  for (const x of [-.03, .03]) box(g, .014, 1.72, .002, black, x, 1.12, b - d + .001);
   for (const s of [-1, 1]) {
     const t = decal(.036, .34, 100, 944, (c, w, h) => { c.translate(w / 2, h / 2); c.rotate(Math.PI / 2); c.fillStyle = '#3fae49'; c.font = '600 82px Ubuntu, Barlow, Arial, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('Lift&Drive 175PRX', 0, 4, 920); }, g, s * (a - .0045), 1.77, 0);
     t.rotation.y = s * Math.PI / 2;
@@ -315,17 +316,17 @@ const castors = [], carriage = new T.Group(), arms = []; let coil;
   tube([[-.035, 1.17, -.105], [-.03, 1.1, -.13], [.01, 1.03, -.09], [.045, .96, -.075], [.05, .9, -.09]], .004, black);
   // PowerDrive control unit with lithium battery
   const cheek = sideways(extrude([[-.056, .585], [-.15, .585], [-.166, .605], [-.166, .8], [-.15, .895], [-.075, .91], [-.056, .89]], .02, .004));
-  for (const s of [-1, 1]) { add(g, cheek, black, s * .108, 0, 0); rbox(g, .008, .07, .05, M.graphite, s * .119, .74, -.115, .003); rbox(g, .008, .06, .05, M.graphite, s * .119, .65, -.115, .003); }
-  rbox(g, .2, .22, .1, M.alu, 0, .7, -.11, .008); rbox(g, .2, .018, .075, M.alu, 0, .9, -.105, .004); rbox(g, .2, .1, .08, black, 0, .852, -.1, .01);
-  const face = new T.Group(); face.position.set(0, .85, -.1545); face.rotation.set(.16, Math.PI, 0, 'YXZ'); g.add(face);
-  rbox(face, .198, .085, .012, black, 0, 0, -.004, .004);
+  for (const s of [-1, 1]) { add(g, cheek, black, s * .124, .008, 0); rbox(g, .008, .07, .05, M.graphite, s * .135, .748, -.115, .003); rbox(g, .008, .06, .05, M.graphite, s * .135, .658, -.115, .003); }
+  rbox(g, .232, .22, .1, M.alu, 0, .708, -.11, .008); rbox(g, .232, .018, .075, M.alu, 0, .908, -.105, .004); rbox(g, .232, .1, .08, black, 0, .86, -.1, .01);
+  const face = new T.Group(); face.position.set(0, .858, -.1545); face.rotation.set(.16, Math.PI, 0, 'YXZ'); g.add(face);
+  rbox(face, .23, .085, .012, black, 0, 0, -.004, .004);
   decal(.19, .07, 760, 280, (c, w, h) => { c.fillStyle = '#17191b'; c.fillRect(0, 0, w, h); c.fillStyle = '#dff3e4'; c.fillRect(270, 60, 220, 150); c.fillStyle = '#16301c'; c.font = '600 60px Barlow, Arial'; c.fillText('24 V', 300, 155); c.fillStyle = '#fff'; c.font = '600 34px Barlow, Arial'; c.fillText('PRONOMIC', 40, 140); for (const [x, y] of [[620, 90], [620, 190], [570, 140], [670, 140]]) { c.beginPath(); c.arc(x, y, 15, 0, 7); c.fill(); } }, face, 0, 0, .0035);
-  decal(.07, .05, 280, 200, (c) => { c.fillStyle = '#2583c6'; c.font = '700 130px Barlow, Arial'; c.fillText('Li', 30, 140); }, g, .05, .635, -.1612).rotation.y = Math.PI;
+  decal(.07, .05, 280, 200, (c) => { c.fillStyle = '#2583c6'; c.font = '700 130px Barlow, Arial'; c.fillText('Li', 30, 140); }, g, .065, .643, -.1612).rotation.y = Math.PI;
   rbox(g, .1, .1, .03, inox, 0, .56, -.07, .004);
 
   WHEELS.forEach(([x, z, r], k) => {
     const c = new T.Group(); c.position.set(x, 0, z); g.add(c);
-    const w = new T.Group(), rear = k > 1, tr = rear ? -.022 : -.014, top = rear ? .15 : .122, hw = rear ? .016 : .013; w.position.set(0, r, tr); c.add(w);
+    const w = new T.Group(), rear = k > 1, tr = rear ? -.052 : -.0385, top = rear ? .2 : .134, hw = rear ? .016 : .013; w.position.set(0, r, tr); c.add(w);
     cyl(w, r, hw * 1.7, M.rubber, 0, 0, 0, 'x'); cyl(w, r * .68, hw * 1.85, M.graphite, 0, 0, 0, 'x'); cyl(w, r * .22, hw * 2.4, M.alu, 0, 0, 0, 'x');
     for (let i = 0; i < 5; i++) { const t = i * 1.2566; cyl(w, r * .1, hw * 1.95, M.steel, 0, Math.cos(t) * r * .46, Math.sin(t) * r * .46, 'x'); }
     const f = sideways(extrude([[tr - .011, r - .01], [tr + .011, r - .01], [.024, top - .012], [-.026, top - .012]], .004, .001));
@@ -336,7 +337,7 @@ const castors = [], carriage = new T.Group(), arms = []; let coil;
 
   // carriage with Squeeze&Turn 110 kg, double arms; its origin is the gripping height
   g.add(carriage);
-  rbox(carriage, .05, .32, .028, M.graphite, 0, .02, .07, .004); for (const y of [-.11, -.02, .07, .15]) cyl(carriage, .006, .004, M.alu, 0, y, .085, 'z');
+  rbox(carriage, .05, .287, .026, M.graphite, 0, .02, .071, .004); for (const y of [-.1, -.02, .06, .14]) cyl(carriage, .006, .004, M.alu, 0, y, .085, 'z');
   rbox(carriage, .15, .17, .05, inox, 0, .01, .108, .006); rbox(carriage, .12, .06, .05, black, 0, .125, .11, .008); cyl(carriage, .06, .05, black, 0, 0, .15, 'z'); cyl(carriage, .045, .02, M.steel, 0, 0, .178, 'z');
   rbox(carriage, .7, .1, .062, M.alu, 0, 0, .213, .005); // squeeze column
   for (const y of [-.03, -.01, .01, .03]) box(carriage, .7, .006, .002, M.graphite, 0, y, .2445);
@@ -350,7 +351,7 @@ const castors = [], carriage = new T.Group(), arms = []; let coil;
   }
   // coiled cable from the column to the turn unit, stretched as the carriage moves
   class Helix extends T.Curve { getPoint(t, o = V()) { const e = Math.min(1, t * 12, (1 - t) * 12); return o.set(Math.cos(t * 176) * .014 * e, t, Math.sin(t * 176) * .014 * e); } }
-  coil = add(g, new T.TubeGeometry(new Helix(), 560, .0042, 6), black, .088, 0, .03);
+  coil = add(g, new T.TubeGeometry(new Helix(), 560, .0042, 6), black, .074, 0, .03);
 }
 
 /* ---------- operator (skinned human from operator.js) ---------- */
